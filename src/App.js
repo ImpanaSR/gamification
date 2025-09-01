@@ -1,629 +1,560 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import './App.css';
 
-// Data for games and quiz
-const foodItems = [
-  { id: 1, name: "Apple", healthy: true, icon: "🍎" },
-  { id: 2, name: "Burger", healthy: false, icon: "🍔" },
-  { id: 3, name: "Broccoli", healthy: true, icon: "🥦" },
-  { id: 4, name: "Soda", healthy: false, icon: "🥤" },
-  { id: 5, name: "Carrot", healthy: true, icon: "🥕" },
-  { id: 6, name: "Candy", healthy: false, icon: "🍬" },
-];
+const App = () => {
+  // Main app state
+  const [currentView, setCurrentView] = useState('dashboard'); // dashboard, dengue, malaria, covid, hygiene
+  const [userScore, setUserScore] = useState(0);
+  const [badges, setBadges] = useState([]);
+  const [completedMissions, setCompletedMissions] = useState([]);
 
-const riskyBehaviors = [
-  { id: 1, action: "Touch face without washing", correct: "wash" },
-  { id: 2, action: "Going out without mask", correct: "mask" },
-  { id: 3, action: "Coughing openly", correct: "mask" },
-  { id: 4, action: "After using toilet", correct: "wash" },
-];
+  // Mission data
+  const missions = [
+    { id: 'dengue', name: 'Dengue Awareness', type: 'MCQ Quiz', points: 100 },
+    { id: 'malaria', name: 'Malaria Awareness', type: 'Sorting Game', points: 150 },
+    { id: 'covid', name: 'COVID-19 Awareness', type: 'Tap Game', points: 120 },
+    { id: 'hygiene', name: 'Hygiene Challenge', type: 'Matching Game', points: 130 }
+  ];
 
-const quizQuestions = [
-  {
-    id: 1,
-    question: "Which of these prevents disease spread?",
-    options: ["Washing hands", "Eating candy", "Sleeping late", "Watching TV"],
-    answer: 0,
-  },
-  {
-    id: 2,
-    question: "Vaccines help protect against:",
-    options: ["Viruses", "Sunburn", "Broken bones", "Cold weather"],
-    answer: 0,
-  },
-  {
-    id: 3,
-    question: "Which food is healthy?",
-    options: ["Burger", "Apple", "Candy", "Soda"],
-    answer: 1,
-  },
-  {
-    id: 4,
-    question: "Wearing a mask helps to:",
-    options: [
-      "Protect yourself and others",
-      "Make you invisible",
-      "Increase hunger",
-      "None",
-    ],
-    answer: 0,
-  },
-  {
-    id: 5,
-    question: "How often should you wash hands?",
-    options: ["Before eating", "After toilet", "When dirty", "All of these"],
-    answer: 3,
-  },
-];
-
-const badges = [
-  { id: 1, name: "Beginner", pointsRequired: 10, icon: "🥉" },
-  { id: 2, name: "Intermediate", pointsRequired: 20, icon: "🥈" },
-  { id: 3, name: "Expert", pointsRequired: 30, icon: "🥇" },
-];
-
-function getBadge(points) {
-  let earned = badges[0];
-  for (let b of badges) {
-    if (points >= b.pointsRequired) earned = b;
-  }
-  return earned;
-}
-
-export default function App() {
-  const [section, setSection] = useState("landing");
-  const [points, setPoints] = useState(0);
-
-  const [sortingItems, setSortingItems] = useState(shuffleArray(foodItems));
-  const [healthyBin, setHealthyBin] = useState([]);
-  const [unhealthyBin, setUnhealthyBin] = useState([]);
-  const [sortingCompleted, setSortingCompleted] = useState(false);
-
-  const [tapTarget, setTapTarget] = useState(null);
-  const [tapScore, setTapScore] = useState(0);
-  const [tapTimeLeft, setTapTimeLeft] = useState(30);
-  const tapTimeoutRef = useRef(null);
-  const tapIntervalRef = useRef(null);
-
-  const [quizIndex, setQuizIndex] = useState(0);
-  const [quizAnswers, setQuizAnswers] = useState([]);
-  const [quizCompleted, setQuizCompleted] = useState(false);
-
-  const currentBadge = getBadge(points);
-
-  function shuffleArray(array) {
-    let arr = array.slice();
-    for (let i = arr.length - 1; i > 0; i--) {
-      let j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
+  // Complete mission handler
+  const completeMission = (missionId, points) => {
+    if (!completedMissions.includes(missionId)) {
+      setUserScore(prev => prev + points);
+      setCompletedMissions(prev => [...prev, missionId]);
+      setBadges(prev => [...prev, missionId]);
     }
-    return arr;
-  }
-
-  function onDragStart(e, itemId) {
-    e.dataTransfer.setData("text/plain", itemId);
-  }
-
-  function onDrop(e, binType) {
-    e.preventDefault();
-    const itemId = parseInt(e.dataTransfer.getData("text/plain"));
-    const item = sortingItems.find((i) => i.id === itemId);
-    if (!item) return;
-
-    setSortingItems((old) => old.filter((i) => i.id !== itemId));
-
-    if (binType === "healthy") setHealthyBin((old) => [...old, item]);
-    else setUnhealthyBin((old) => [...old, item]);
-  }
-
-  function onDragOver(e) {
-    e.preventDefault();
-  }
-
-  function finishSorting() {
-    let correct = 0;
-    for (let item of healthyBin) if (item.healthy) correct++;
-    for (let item of unhealthyBin) if (!item.healthy) correct++;
-    const earned = correct * 2;
-    setPoints((p) => p + earned);
-    setSortingCompleted(true);
-  }
-
-  function resetSorting() {
-    setSortingItems(shuffleArray(foodItems));
-    setHealthyBin([]);
-    setUnhealthyBin([]);
-    setSortingCompleted(false);
-  }
-
-  useEffect(() => {
-    if (section === "tap") {
-      setTapScore(0);
-      setTapTimeLeft(30);
-
-      function nextBehavior() {
-        const randomIdx = Math.floor(Math.random() * riskyBehaviors.length);
-        setTapTarget(riskyBehaviors[randomIdx]);
-      }
-
-      nextBehavior();
-      tapIntervalRef.current = setInterval(nextBehavior, 1500);
-
-      tapTimeoutRef.current = setInterval(() => {
-        setTapTimeLeft((t) => {
-          if (t <= 1) {
-            clearInterval(tapTimeoutRef.current);
-            clearInterval(tapIntervalRef.current);
-            setTapTarget(null);
-            return 0;
-          }
-          return t - 1;
-        });
-      }, 1000);
-
-      return () => {
-        clearInterval(tapTimeoutRef.current);
-        clearInterval(tapIntervalRef.current);
-      };
-    }
-  }, [section]);
-
-  function onTapClick(action) {
-    if (!tapTarget) return;
-    if (action === tapTarget.correct) {
-      setTapScore((s) => s + 1);
-      setPoints((p) => p + 1);
-    }
-  }
-
-  function selectAnswer(index) {
-    if (quizCompleted) return;
-    setQuizAnswers((old) => {
-      const newAnswers = old.slice();
-      newAnswers[quizIndex] = index;
-      return newAnswers;
-    });
-  }
-
-  function nextQuestion() {
-    if (quizIndex < quizQuestions.length - 1) setQuizIndex(quizIndex + 1);
-  }
-
-  function prevQuestion() {
-    if (quizIndex > 0) setQuizIndex(quizIndex - 1);
-  }
-
-  function submitQuiz() {
-    let correctCount = 0;
-    quizAnswers.forEach((ans, i) => {
-      if (ans === quizQuestions[i].answer) correctCount++;
-    });
-    setPoints((p) => p + correctCount * 2);
-    setQuizCompleted(true);
-  }
-
-  function startLearning() {
-    setSection("sorting");
-    resetSorting();
-    setTapScore(0);
-    setQuizIndex(0);
-    setQuizAnswers([]);
-    setQuizCompleted(false);
-    setPoints(0);
-  }
-
-  function goToTapGame() {
-    setSection("tap");
-  }
-
-  function goToQuiz() {
-    setSection("quiz");
-  }
-
-  function goToSummary() {
-    setSection("summary");
-  }
-
-  const styles = {
-    app: {
-      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
-      maxWidth: 480,
-      margin: "auto",
-      padding: 10,
-      color: "#333",
-    },
-    header: {
-      textAlign: "center",
-      marginBottom: 10,
-    },
-    button: {
-      backgroundColor: "#007bff",
-      color: "white",
-      border: "none",
-      padding: "10px 20px",
-      borderRadius: 5,
-      fontSize: 18,
-      cursor: "pointer",
-      margin: "10px 5px",
-      flex: "1 1 auto",
-      minWidth: 120,
-    },
-    containerFlex: {
-      display: "flex",
-      justifyContent: "center",
-      flexWrap: "wrap",
-      gap: 10,
-      marginTop: 10,
-    },
-    card: {
-      backgroundColor: "#e3f2fd",
-      padding: 10,
-      borderRadius: 8,
-      marginBottom: 10,
-      boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
-    },
-    dragItem: {
-      userSelect: "none",
-      padding: 8,
-      margin: 5,
-      borderRadius: 6,
-      backgroundColor: "#fff",
-      boxShadow: "0 1px 2px rgba(0,0,0,0.1)",
-      fontSize: 22,
-      cursor: "grab",
-      display: "inline-block",
-      width: 60,
-      textAlign: "center",
-    },
-    dropZone: {
-      minHeight: 100,
-      flex: 1,
-      backgroundColor: "#bbdefb",
-      borderRadius: 8,
-      padding: 8,
-      textAlign: "center",
-      userSelect: "none",
-    },
-    disabledButton: {
-      backgroundColor: "#aaa",
-      cursor: "not-allowed",
-    },
-    quizOption: {
-      padding: 10,
-      margin: "5px 0",
-      borderRadius: 6,
-      border: "1px solid #007bff",
-      cursor: "pointer",
-      userSelect: "none",
-    },
-    quizOptionSelected: {
-      backgroundColor: "#bbdefb",
-    },
-    quizOptionCorrect: {
-      backgroundColor: "#c8e6c9",
-      borderColor: "#388e3c",
-      fontWeight: "bold",
-    },
-    quizOptionWrong: {
-      backgroundColor: "#ffcdd2",
-      borderColor: "#d32f2f",
-      textDecoration: "line-through",
-    },
-    badge: {
-      fontSize: 36,
-      marginLeft: 8,
-      verticalAlign: "middle",
-    },
-    footer: {
-      marginTop: 20,
-      fontSize: 14,
-      textAlign: "center",
-      color: "#555",
-    },
-    whatsappLink: {
-      marginTop: 15,
-      display: "block",
-      textAlign: "center",
-      color: "#25D366",
-      fontWeight: "bold",
-      textDecoration: "none",
-    },
+    setCurrentView('dashboard');
   };
 
-  function Landing() {
-    return (
-      <div>
-        <h1 style={styles.header}>Welcome to Health Learn!</h1>
-        <p>
-          Learn about diseases, hygiene, prevention, and vaccination through fun
-          games and quizzes.
-        </p>
-        <p>
-          Instructions: Play the sorting and tap games to understand healthy
-          habits. Then test your knowledge with a quiz. Earn points and badges!
-        </p>
-        <button style={styles.button} onClick={startLearning} aria-label="Start Learning">
-          Start Learning
-        </button>
-      </div>
-    );
-  }
+  // Dengue Quiz Component
+  const DengueQuiz = () => {
+    const [currentQuestion, setCurrentQuestion] = useState(0);
+    const [score, setScore] = useState(0);
+    const [showResult, setShowResult] = useState(false);
 
-  function SortingGame() {
-    return (
-      <div>
-        <h2 style={styles.header}>Sorting Game: Healthy vs Unhealthy Food</h2>
-        <p>Drag the food items into the correct bin.</p>
+    const questions = [
+      {
+        question: "What is the primary vector for dengue transmission?",
+        options: ["Anopheles mosquito", "Aedes aegypti mosquito", "Culex mosquito", "Housefly"],
+        correct: 1
+      },
+      {
+        question: "Which of these is NOT a symptom of dengue?",
+        options: ["High fever", "Severe headache", "Muscle pain", "Hair loss"],
+        correct: 3
+      },
+      {
+        question: "How can dengue be prevented?",
+        options: ["Vaccination only", "Eliminating stagnant water", "Taking antibiotics", "Wearing masks"],
+        correct: 1
+      }
+    ];
 
-        <div style={{ marginBottom: 10 }}>
-          <strong>Items to sort:</strong>
-          <div>
-            {sortingItems.map((item) => (
-              <div
-                key={item.id}
-                draggable
-                onDragStart={(e) => onDragStart(e, item.id)}
-                style={styles.dragItem}
-                aria-label={`Drag ${item.name}`}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    alert(
-                      "Drag and drop supported on touchscreen or mouse only."
-                    );
-                  }
-                }}
+    const handleAnswer = (selectedIndex) => {
+      if (selectedIndex === questions[currentQuestion].correct) {
+        setScore(score + 1);
+      }
+
+      if (currentQuestion < questions.length - 1) {
+        setCurrentQuestion(currentQuestion + 1);
+      } else {
+        setShowResult(true);
+      }
+    };
+
+    const finishQuiz = () => {
+      const finalScore = Math.round((score / questions.length) * 100);
+      completeMission('dengue', finalScore);
+    };
+
+    if (showResult) {
+      return (
+        <motion.div 
+          className="game-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          <h2>Dengue Quiz Complete!</h2>
+          <p>You scored {score} out of {questions.length}</p>
+          <p>Points earned: {Math.round((score / questions.length) * 100)}</p>
+          <button onClick={finishQuiz} className="primary-btn">
+            Claim Badge
+          </button>
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div 
+        className="game-container"
+        initial={{ x: -100, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+      >
+        <h2>Dengue Awareness Quiz</h2>
+        <div className="progress-bar">
+          <div 
+            className="progress-fill"
+            style={{ width: `${((currentQuestion + 1) / questions.length) * 100}%` }}
+          ></div>
+        </div>
+        <div className="question-card">
+          <h3>Question {currentQuestion + 1} of {questions.length}</h3>
+          <p>{questions[currentQuestion].question}</p>
+          <div className="options">
+            {questions[currentQuestion].options.map((option, index) => (
+              <motion.button
+                key={index}
+                className="option-btn"
+                onClick={() => handleAnswer(index)}
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
               >
-                {item.icon} <br />
-                <small>{item.name}</small>
-              </div>
+                {option}
+              </motion.button>
             ))}
           </div>
         </div>
-
-        <div style={{ display: "flex", gap: 10, marginBottom: 10 }}>
-          <div
-            onDrop={(e) => onDrop(e, "healthy")}
-            onDragOver={onDragOver}
-            style={styles.dropZone}
-            aria-label="Healthy food bin"
-          >
-            <strong>Healthy Food</strong>
-            <div>
-              {healthyBin.map((item) => (
-                <div key={item.id} style={styles.dragItem}>
-                  {item.icon} <br />
-                  <small>{item.name}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div
-            onDrop={(e) => onDrop(e, "unhealthy")}
-            onDragOver={onDragOver}
-            style={styles.dropZone}
-            aria-label="Unhealthy food bin"
-          >
-            <strong>Unhealthy Food</strong>
-            <div>
-              {unhealthyBin.map((item) => (
-                <div key={item.id} style={styles.dragItem}>
-                  {item.icon} <br />
-                  <small>{item.name}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {!sortingCompleted && (
-          <button
-            style={styles.button}
-            onClick={finishSorting}
-            disabled={sortingItems.length > 0}
-            aria-disabled={sortingItems.length > 0}
-            aria-label="Finish sorting and check answers"
-          >
-            Finish Sorting
-          </button>
-        )}
-        {sortingCompleted && (
-          <>
-            <p>
-              You earned points for correct sorting! Total points: {points}
-            </p>
-            <button style={styles.button} onClick={goToTapGame} aria-label="Go to Tap Game">
-              Next: Tap Game
-            </button>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  function TapGame() {
-    return (
-      <div>
-        <h2 style={styles.header}>Tap Game: Prevent Disease Spread!</h2>
-        <p>
-          Tap the correct action quickly when you see risky behavior.
-          <br />
-          Time left: {tapTimeLeft}s | Score: {tapScore}
-        </p>
-
-        {tapTarget ? (
-          <div style={{ marginBottom: 15, fontSize: 20, fontWeight: "bold" }}>
-            Risky behavior: <em>{tapTarget.action}</em>
-          </div>
-        ) : (
-          <div style={{ marginBottom: 15, fontSize: 20 }}>Game Over!</div>
-        )}
-
-        <div style={styles.containerFlex}>
-          <button
-            style={styles.button}
-            onClick={() => onTapClick("wash")}
-            disabled={!tapTarget}
-            aria-disabled={!tapTarget}
-            aria-label="Tap Wash Hands"
-          >
-            🧼 Wash Hands
-          </button>
-          <button
-            style={styles.button}
-            onClick={() => onTapClick("mask")}
-            disabled={!tapTarget}
-            aria-disabled={!tapTarget}
-            aria-label="Tap Mask Up"
-          >
-            😷 Mask Up
-          </button>
-        </div>
-
-        {tapTimeLeft === 0 && (
-          <button style={styles.button} onClick={goToQuiz} aria-label="Go to Quiz Section">
-            Next: Quiz
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  function Quiz() {
-    const current = quizQuestions[quizIndex];
-    const selected = quizAnswers[quizIndex];
-
-    return (
-      <div>
-        <h2 style={styles.header}>Quiz: Test Your Knowledge</h2>
-        <p>
-          Question {quizIndex + 1} of {quizQuestions.length}
-        </p>
-        <div style={{ marginBottom: 15 }}>
-          <strong>{current.question}</strong>
-        </div>
-        <div>
-          {current.options.map((opt, i) => {
-            let style = { ...styles.quizOption };
-            if (quizCompleted) {
-              if (i === current.answer) style = { ...style, ...styles.quizOptionCorrect };
-              else if (i === selected && i !== current.answer)
-                style = { ...style, ...styles.quizOptionWrong };
-            } else if (i === selected) {
-              style = { ...style, ...styles.quizOptionSelected };
-            }
-            return (
-              <div
-                key={i}
-                style={style}
-                onClick={() => (!quizCompleted ? selectAnswer(i) : null)}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if ((e.key === "Enter" || e.key === " ") && !quizCompleted) selectAnswer(i);
-                }}
-                aria-pressed={selected === i}
-                role="button"
-                aria-label={`Answer option: ${opt}`}
-              >
-                {opt}
-              </div>
-            );
-          })}
-        </div>
-
-        <div style={styles.containerFlex}>
-          <button
-            style={{ ...styles.button, flex: "0 0 auto" }}
-            onClick={prevQuestion}
-            disabled={quizIndex === 0}
-            aria-disabled={quizIndex === 0}
-            aria-label="Previous Question"
-          >
-            Previous
-          </button>
-          {quizIndex < quizQuestions.length - 1 && (
-            <button
-              style={{ ...styles.button, flex: "0 0 auto" }}
-              onClick={nextQuestion}
-              disabled={selected === undefined}
-              aria-disabled={selected === undefined}
-              aria-label="Next Question"
-            >
-              Next
-            </button>
-          )}
-          {quizIndex === quizQuestions.length - 1 && !quizCompleted && (
-            <button
-              style={{ ...styles.button, flex: "0 0 auto" }}
-              onClick={submitQuiz}
-              disabled={selected === undefined}
-              aria-disabled={selected === undefined}
-              aria-label="Submit Quiz"
-            >
-              Submit Quiz
-            </button>
-          )}
-          {quizCompleted && (
-            <button
-              style={styles.button}
-              onClick={goToSummary}
-              aria-label="Go to Summary"
-            >
-              See Summary
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  function Summary() {
-    return (
-      <div>
-        <h2 style={styles.header}>Summary & Rewards</h2>
-        <p>
-          Total Points Earned: <strong>{points}</strong>
-        </p>
-        <p>
-          Badge Earned:{" "}
-          <span aria-label={currentBadge.name} role="img" style={styles.badge}>
-            {currentBadge.icon}
-          </span>{" "}
-          {currentBadge.name}
-        </p>
-        <p>Great job learning about health and disease prevention!</p>
-
-        <button
-          style={styles.button}
-          onClick={() => setSection("landing")}
-          aria-label="Back to Landing Page"
-        >
-          Restart Learning
+        <button onClick={() => setCurrentView('dashboard')} className="back-btn">
+          Back to Dashboard
         </button>
-
-        <a
-          href="https://wa.me/1234567890?text=Hi%20Health%20Bot,%20I%20have%20some%20questions."
-          target="_blank"
-          rel="noopener noreferrer"
-          style={styles.whatsappLink}
-          aria-label="Chat with WhatsApp health bot"
-        >
-          💬 Click here to ask the bot more questions (WhatsApp)
-        </a>
-      </div>
+      </motion.div>
     );
-  }
+  };
 
+  // Malaria Sorting Game Component
+  const MalariaGame = () => {
+    const [items, setItems] = useState([
+      { id: 1, text: "Use bed nets", category: "prevention", placed: false },
+      { id: 2, text: "High fever", category: "symptom", placed: false },
+      { id: 3, text: "Eliminate standing water", category: "prevention", placed: false },
+      { id: 4, text: "Chills and sweats", category: "symptom", placed: false },
+      { id: 5, text: "Take antimalarial drugs", category: "prevention", placed: false },
+      { id: 6, text: "Severe headache", category: "symptom", placed: false }
+    ]);
+    const [score, setScore] = useState(0);
+    const [gameComplete, setGameComplete] = useState(false);
+
+    const handleDrop = (itemId, category) => {
+      const item = items.find(i => i.id === itemId);
+      if (item && item.category === category && !item.placed) {
+        setItems(prev => prev.map(i => 
+          i.id === itemId ? { ...i, placed: true } : i
+        ));
+        setScore(prev => prev + 1);
+        
+        // Check if game is complete
+        const newItems = items.map(i => 
+          i.id === itemId ? { ...i, placed: true } : i
+        );
+        if (newItems.every(item => item.placed)) {
+          setGameComplete(true);
+        }
+      }
+    };
+
+    const finishGame = () => {
+      const finalScore = Math.round((score / items.length) * 150);
+      completeMission('malaria', finalScore);
+    };
+
+    if (gameComplete) {
+      return (
+        <motion.div 
+          className="game-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          <h2>Malaria Sorting Complete!</h2>
+          <p>You correctly sorted {score} out of {items.length} items</p>
+          <p>Points earned: {Math.round((score / items.length) * 150)}</p>
+          <button onClick={finishGame} className="primary-btn">
+            Claim Badge
+          </button>
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div 
+        className="game-container"
+        initial={{ x: 100, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+      >
+        <h2>Malaria Awareness - Sorting Game</h2>
+        <p>Drag and drop items into the correct categories</p>
+        
+        <div className="sorting-game">
+          <div className="items-to-sort">
+            <h3>Items to Sort:</h3>
+            {items.filter(item => !item.placed).map(item => (
+              <motion.div
+                key={item.id}
+                className="sortable-item"
+                drag
+                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                whileDrag={{ scale: 1.1, zIndex: 1000 }}
+                onClick={() => handleDrop(item.id, item.category)}
+              >
+                {item.text}
+              </motion.div>
+            ))}
+          </div>
+          
+          <div className="drop-zones">
+            <div className="drop-zone prevention">
+              <h4>Prevention Methods</h4>
+              {items.filter(item => item.placed && item.category === 'prevention').map(item => (
+                <div key={item.id} className="placed-item">{item.text}</div>
+              ))}
+            </div>
+            
+            <div className="drop-zone symptoms">
+              <h4>Symptoms</h4>
+              {items.filter(item => item.placed && item.category === 'symptom').map(item => (
+                <div key={item.id} className="placed-item">{item.text}</div>
+              ))}
+            </div>
+          </div>
+        </div>
+        
+        <button onClick={() => setCurrentView('dashboard')} className="back-btn">
+          Back to Dashboard
+        </button>
+      </motion.div>
+    );
+  };
+
+  // COVID-19 Tap Game Component
+  const CovidGame = () => {
+    const [currentQuestion, setCurrentQuestion] = useState(0);
+    const [score, setScore] = useState(0);
+    const [showResult, setShowResult] = useState(false);
+    const [timeLeft, setTimeLeft] = useState(10);
+
+    const questions = [
+      {
+        question: "Which is the CORRECT way to wear a mask?",
+        options: ["Covering nose and mouth", "Only covering mouth", "Under the chin", "On the forehead"],
+        correct: 0
+      },
+      {
+        question: "What is the recommended hand washing duration?",
+        options: ["5 seconds", "10 seconds", "20 seconds", "1 minute"],
+        correct: 2
+      },
+      {
+        question: "What is the safe social distance?",
+        options: ["1 foot", "3 feet", "6 feet", "10 feet"],
+        correct: 2
+      }
+    ];
+
+    // Timer effect
+    useEffect(() => {
+      if (timeLeft > 0 && !showResult) {
+        const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
+        return () => clearTimeout(timer);
+      } else if (timeLeft === 0) {
+        // Time's up, move to next question or show result
+        if (currentQuestion < questions.length - 1) {
+          setCurrentQuestion(currentQuestion + 1);
+          setTimeLeft(10);
+        } else {
+          setShowResult(true);
+        }
+      }
+    }, [timeLeft, showResult, currentQuestion, questions.length]);
+
+    const handleAnswer = (selectedIndex) => {
+      if (selectedIndex === questions[currentQuestion].correct) {
+        setScore(score + 1);
+      }
+
+      if (currentQuestion < questions.length - 1) {
+        setCurrentQuestion(currentQuestion + 1);
+        setTimeLeft(10);
+      } else {
+        setShowResult(true);
+      }
+    };
+
+    const finishGame = () => {
+      const finalScore = Math.round((score / questions.length) * 120);
+      completeMission('covid', finalScore);
+    };
+
+    if (showResult) {
+      return (
+        <motion.div 
+          className="game-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          <h2>COVID-19 Challenge Complete!</h2>
+          <p>You got {score} out of {questions.length} correct</p>
+          <p>Points earned: {Math.round((score / questions.length) * 120)}</p>
+          <button onClick={finishGame} className="primary-btn">
+            Claim Badge
+          </button>
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div 
+        className="game-container"
+        initial={{ y: -100, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+      >
+        <h2>COVID-19 Awareness - Quick Tap</h2>
+        <div className="timer">Time: {timeLeft}s</div>
+        
+        <div className="question-card">
+          <h3>Question {currentQuestion + 1} of {questions.length}</h3>
+          <p>{questions[currentQuestion].question}</p>
+          <div className="tap-options">
+            {questions[currentQuestion].options.map((option, index) => (
+              <motion.button
+                key={index}
+                className="tap-btn"
+                onClick={() => handleAnswer(index)}
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.9 }}
+                animate={{ 
+                  backgroundColor: timeLeft <= 3 ? '#ff6b6b' : '#4ecdc4',
+                  scale: timeLeft <= 3 ? [1, 1.05, 1] : 1
+                }}
+                transition={{ repeat: timeLeft <= 3 ? Infinity : 0, duration: 0.5 }}
+              >
+                {option}
+              </motion.button>
+            ))}
+          </div>
+        </div>
+        
+        <button onClick={() => setCurrentView('dashboard')} className="back-btn">
+          Back to Dashboard
+        </button>
+      </motion.div>
+    );
+  };
+
+  // Hygiene Matching Game Component
+  const HygieneGame = () => {
+    const [pairs, setPairs] = useState([
+      { id: 1, habit: "Wash hands", frequency: "Before eating", matched: false },
+      { id: 2, habit: "Brush teeth", frequency: "Twice daily", matched: false },
+      { id: 3, habit: "Take shower", frequency: "Daily", matched: false },
+      { id: 4, habit: "Clean vegetables", frequency: "Before cooking", matched: false }
+    ]);
+    const [selectedHabit, setSelectedHabit] = useState(null);
+    const [selectedFrequency, setSelectedFrequency] = useState(null);
+    const [score, setScore] = useState(0);
+    const [gameComplete, setGameComplete] = useState(false);
+
+    const handleSelection = (type, id) => {
+      if (type === 'habit') {
+        setSelectedHabit(id);
+      } else {
+        setSelectedFrequency(id);
+      }
+
+      // Check for match when both are selected
+      if ((type === 'habit' && selectedFrequency === id) || 
+          (type === 'frequency' && selectedHabit === id)) {
+        // Match found
+        setPairs(prev => prev.map(pair => 
+          pair.id === id ? { ...pair, matched: true } : pair
+        ));
+        setScore(prev => prev + 1);
+        setSelectedHabit(null);
+        setSelectedFrequency(null);
+        
+        // Check if all matched
+        const updatedPairs = pairs.map(pair => 
+          pair.id === id ? { ...pair, matched: true } : pair
+        );
+        if (updatedPairs.every(pair => pair.matched)) {
+          setGameComplete(true);
+        }
+      }
+    };
+
+    const finishGame = () => {
+      const finalScore = Math.round((score / pairs.length) * 130);
+      completeMission('hygiene', finalScore);
+    };
+
+    if (gameComplete) {
+      return (
+        <motion.div 
+          className="game-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          <h2>Hygiene Challenge Complete!</h2>
+          <p>You matched {score} out of {pairs.length} pairs</p>
+          <p>Points earned: {Math.round((score / pairs.length) * 130)}</p>
+          <button onClick={finishGame} className="primary-btn">
+            Claim Badge
+          </button>
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div 
+        className="game-container"
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+      >
+        <h2>Hygiene Challenge - Matching Game</h2>
+        <p>Match the hygiene habits with their recommended frequency</p>
+        
+        <div className="matching-game">
+          <div className="habits-column">
+            <h3>Hygiene Habits</h3>
+            {pairs.map(pair => (
+              <motion.button
+                key={`habit-${pair.id}`}
+                className={`match-btn ${pair.matched ? 'matched' : ''} ${selectedHabit === pair.id ? 'selected' : ''}`}
+                onClick={() => !pair.matched && handleSelection('habit', pair.id)}
+                whileHover={{ scale: pair.matched ? 1 : 1.05 }}
+                disabled={pair.matched}
+              >
+                {pair.habit}
+              </motion.button>
+            ))}
+          </div>
+          
+          <div className="frequencies-column">
+            <h3>Frequency</h3>
+            {pairs.map(pair => (
+              <motion.button
+                key={`freq-${pair.id}`}
+                className={`match-btn ${pair.matched ? 'matched' : ''} ${selectedFrequency === pair.id ? 'selected' : ''}`}
+                onClick={() => !pair.matched && handleSelection('frequency', pair.id)}
+                whileHover={{ scale: pair.matched ? 1 : 1.05 }}
+                disabled={pair.matched}
+              >
+                {pair.frequency}
+              </motion.button>
+            ))}
+          </div>
+        </div>
+        
+        <button onClick={() => setCurrentView('dashboard')} className="back-btn">
+          Back to Dashboard
+        </button>
+      </motion.div>
+    );
+  };
+
+  // Dashboard Component
+  const Dashboard = () => {
+    return (
+      <motion.div 
+        className="dashboard"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.5 }}
+      >
+        <header className="dashboard-header">
+          <h1>🏥 Health Heroes Dashboard</h1>
+          <div className="user-stats">
+            <motion.div 
+              className="score-display"
+              animate={{ scale: [1, 1.1, 1] }}
+              transition={{ duration: 2, repeat: Infinity }}
+            >
+              <span className="score-label">Total Score</span>
+              <span className="score-value">{userScore}</span>
+            </motion.div>
+          </div>
+        </header>
+
+        <section className="badges-section">
+          <h2>🏆 Your Badges</h2>
+          <div className="badges-container">
+            {missions.map(mission => (
+              <motion.div
+                key={mission.id}
+                className={`badge ${badges.includes(mission.id) ? 'earned' : 'locked'}`}
+                whileHover={{ scale: badges.includes(mission.id) ? 1.1 : 1 }}
+                animate={badges.includes(mission.id) ? { 
+                  rotateY: [0, 360],
+                  transition: { duration: 2, repeat: Infinity, repeatDelay: 3 }
+                } : {}}
+              >
+                <div className="badge-icon">
+                  {mission.id === 'dengue' && '🦟'}
+                  {mission.id === 'malaria' && '🩺'}
+                  {mission.id === 'covid' && '😷'}
+                  {mission.id === 'hygiene' && '🧼'}
+                </div>
+                <span className="badge-name">{mission.name}</span>
+              </motion.div>
+            ))}
+          </div>
+        </section>
+
+        <section className="missions-section">
+          <h2>🎮 Health Missions</h2>
+          <div className="missions-grid">
+            {missions.map((mission, index) => (
+              <motion.div
+                key={mission.id}
+                className={`mission-card ${completedMissions.includes(mission.id) ? 'completed' : ''}`}
+                initial={{ opacity: 0, y: 50 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.1 }}
+                whileHover={{ scale: 1.05, y: -5 }}
+              >
+                <div className="mission-icon">
+                  {mission.id === 'dengue' && '🦟'}
+                  {mission.id === 'malaria' && '🩺'}
+                  {mission.id === 'covid' && '😷'}
+                  {mission.id === 'hygiene' && '🧼'}
+                </div>
+                <h3>{mission.name}</h3>
+                <p>{mission.type}</p>
+                <p className="mission-points">{mission.points} points</p>
+                <motion.button
+                  className={`mission-btn ${completedMissions.includes(mission.id) ? 'completed-btn' : 'start-btn'}`}
+                  onClick={() => !completedMissions.includes(mission.id) && setCurrentView(mission.id)}
+                  whileTap={{ scale: 0.95 }}
+                  disabled={completedMissions.includes(mission.id)}
+                >
+                  {completedMissions.includes(mission.id) ? '✅ Completed' : 'Start Mission'}
+                </motion.button>
+              </motion.div>
+            ))}
+          </div>
+        </section>
+
+        <footer className="dashboard-footer">
+          <p>Complete all missions to become a Health Hero! 🦸‍♂️</p>
+          <div className="progress-stats">
+            <span>Missions Completed: {completedMissions.length}/{missions.length}</span>
+          </div>
+        </footer>
+      </motion.div>
+    );
+  };
+
+  // Main render with view switching
   return (
-    <div style={styles.app}>
-      {section === "landing" && <Landing />}
-      {section === "sorting" && <SortingGame />}
-      {section === "tap" && <TapGame />}
-      {section === "quiz" && <Quiz />}
-      {section === "summary" && <Summary />}
-
-      <footer style={styles.footer}>
-        © 2024 Health Learn - Educate, Prevent, Protect
-      </footer>
+    <div className="App">
+      <AnimatePresence mode="wait">
+        {currentView === 'dashboard' && <Dashboard key="dashboard" />}
+        {currentView === 'dengue' && <DengueQuiz key="dengue" />}
+        {currentView === 'malaria' && <MalariaGame key="malaria" />}
+        {currentView === 'covid' && <CovidGame key="covid" />}
+        {currentView === 'hygiene' && <HygieneGame key="hygiene" />}
+      </AnimatePresence>
     </div>
   );
-}
+};
+
+export default App;
